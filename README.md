@@ -62,8 +62,7 @@ use or_die::{DieInfo, die};
 
 fn die_handler(info: &DieInfo) -> ! {
     eprintln!(
-        "location: {}, backtrace: {}
-{}",
+        "location: {}, backtrace: {}, {}",
         info.location(),
         info.backtrace(),
         info.message()
@@ -74,6 +73,7 @@ fn die_handler(info: &DieInfo) -> ! {
 
 fn main() {
     or_die::set_die_handler(die_handler);
+
     die!("my error message");
 }
 ```
@@ -84,10 +84,16 @@ use or_die::die;
 
 fn main() {
     or_die::set_die_handler(|info| {
-        eprintln!("location: {}
-{}", info.location(), info.message());
+        eprintln!(
+            "location: {}, backtrace: {}, {}",
+            info.location(),
+            info.backtrace(),
+            info.message()
+        );
+
         std::process::exit(0);
     });
+
     die!("my error message");
 }
 ```

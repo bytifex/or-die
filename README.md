@@ -1,9 +1,9 @@
 # or-die
-The aim of this package is to add methods for `Option` and `Result` in the style of `or_die(..)`. These methods unwraps the value, or panics on `Err`s and `None`s.
+The aim of this package is to add methods for `Option` and `Result` in the style of `or_die(..)`. These methods unwrap the value, or die on `Err`s and `None`s: they panic, or call the die handler if one is set (see [DieHandler](#diehandler)).
 
 
-# Macro
-A macro (`die!`) is introduced. Currently it just calls `panic!`.
+## Macro
+The `die!` macro takes the same arguments as `format!`, and panics or calls the die handler.
 
 
 ## Methods
@@ -28,7 +28,7 @@ Errors usually describe only their own context and link the error they wrap as t
 
 ### Example
 ```rust
-use or_die::OrDieWith;
+use or_die::OrDieWithOnResult;
 
 fn read_file_to_string(file_path: impl AsRef<std::path::Path>) -> String {
     std::fs::read_to_string(file_path.as_ref()).or_die_with(|e| {
@@ -42,7 +42,7 @@ fn read_file_to_string(file_path: impl AsRef<std::path::Path>) -> String {
 
 
 ## DieHandler
-A handler can be set, that is called when one of the `die` methods are called. Also, this handler can be reset.
+A handler can be set that is called instead of panicking whenever `die!` or one of the `or_die` methods dies. The handler can also be reset.
 
 Enable the `no-std` feature to build the crate without linking `std`:
 
@@ -57,7 +57,7 @@ In `std` mode, the die handler has three parameters:
 
 In `no-std` mode, the die handler does not have the backtrace parameter.
 
-The following functions can be used to setting and resetting the handler that is called when one of the `die` methods are called:
+The following functions set and reset the handler:
 - `set_die_handler(..)`
 - `reset_die_handler()`
 

@@ -1,4 +1,12 @@
 #![cfg_attr(feature = "no-std", no_std)]
+// The README's examples use the `std` die handler signature, so they are only compiled as
+// doctests without the `no-std` feature.
+#![cfg_attr(not(feature = "no-std"), doc = include_str!("../README.md"))]
+#![cfg_attr(
+    feature = "no-std",
+    doc = "Deterrent methods for unwrapping `Option`s and `Result`s. See the README for details."
+)]
+#![warn(missing_docs)]
 
 use core::sync::atomic::{AtomicPtr, Ordering};
 
@@ -9,6 +17,7 @@ pub type DieHandler = fn(
     std::backtrace::Backtrace,
     core::fmt::Arguments,
 ) -> !;
+/// A global handler invoked by `die!` in place of panicking, if one has been set.
 #[cfg(feature = "no-std")]
 pub type DieHandler = fn(&'static core::panic::Location<'static>, core::fmt::Arguments) -> !;
 
@@ -32,6 +41,21 @@ pub fn die_handler() -> Option<DieHandler> {
     unsafe { core::mem::transmute::<*mut (), Option<DieHandler>>(ptr) }
 }
 
+// Paths used by `die!`, so that its expansion does not depend on what is in scope at the call
+// site (e.g. a local `std` module, or a `#![no_std]` calling crate).
+#[doc(hidden)]
+#[cfg(not(feature = "no-std"))]
+pub mod __private {
+    pub use std::backtrace::Backtrace;
+}
+
+/// Calls the die handler set with [`set_die_handler`], or panics if none is set.
+///
+/// Takes the same arguments as [`format!`]:
+///
+/// ```should_panic
+/// or_die::die!("could not load model, path = {:?}", "model.bin");
+/// ```
 #[macro_export]
 #[cfg(not(feature = "no-std"))]
 macro_rules! die {
@@ -39,18 +63,21 @@ macro_rules! die {
         match $crate::die_handler() {
             ::core::option::Option::Some(handler) => handler(
                 ::core::panic::Location::caller(),
-                std::backtrace::Backtrace::capture(),
+                $crate::__private::Backtrace::capture(),
                 ::core::format_args!($($arg)*),
             ),
             ::core::option::Option::None => ::core::panic!(
                 "backtrace: {}, {}",
-                std::backtrace::Backtrace::capture(),
+                $crate::__private::Backtrace::capture(),
                 ::core::format_args!($($arg)*),
             ),
         }
     }
 }
 
+/// Calls the die handler set with [`set_die_handler`], or panics if none is set.
+///
+/// Takes the same arguments as [`core::format_args!`].
 #[macro_export]
 #[cfg(feature = "no-std")]
 macro_rules! die {
@@ -67,22 +94,33 @@ macro_rules! die {
     }
 }
 
+/// Unwraps the value, or dies.
 pub trait OrDie<T> {
+    /// Returns the contained value, or dies with the error (`Result`) or without details
+    /// (`Option`).
     #[track_caller]
     fn or_die(self) -> T;
 }
 
+/// Unwraps the value of a `Result`, or dies with the error mapped by a closure.
 pub trait OrDieWithOnResult<T, FromErrorType, ToErrorType> {
+    /// Returns the `Ok` value, or dies with `f(error)` formatted with `{:?}`.
+    ///
+    /// Pass [`ErrorReport`] as `f` to die with the whole error chain.
     #[track_caller]
     fn or_die_with<F: FnOnce(FromErrorType) -> ToErrorType>(self, f: F) -> T;
 }
 
+/// Unwraps the value of an `Option`, or dies with an error created by a closure.
 pub trait OrDieWithOnOption<T, ToErrorType> {
+    /// Returns the `Some` value, or dies with `f()` formatted with `{:?}`.
     #[track_caller]
     fn or_die_with<F: FnOnce() -> ToErrorType>(self, f: F) -> T;
 }
 
+/// Unwraps the value, or dies with a message.
 pub trait OrDieWithMsg<T> {
+    /// Returns the contained value, or dies with `msg` (and the error, for a `Result`).
     #[track_caller]
     fn or_die_with_msg(self, msg: &str) -> T;
 }

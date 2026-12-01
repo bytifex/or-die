@@ -1,8 +1,29 @@
 use or_die::{ErrorReport, OrDie, OrDieWithMsg, OrDieWithOnOption, OrDieWithOnResult, die};
 
-// Guards the tests below since the die handler is process-global state shared across
+// Guards the tests that die since the die handler is process-global state shared across
 // test threads.
 static DIE_HANDLER_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Holds the die handler lock with no handler set, and resets the handler when dropped, even if
+/// the test panics.
+struct DefaultDieHandler {
+    _guard: std::sync::MutexGuard<'static, ()>,
+}
+
+impl Drop for DefaultDieHandler {
+    fn drop(&mut self) {
+        or_die::reset_die_handler();
+    }
+}
+
+fn default_die_handler() -> DefaultDieHandler {
+    // A `#[should_panic]` test poisons the lock; the guarded state is still valid.
+    let guard = DIE_HANDLER_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    or_die::reset_die_handler();
+    DefaultDieHandler { _guard: guard }
+}
 static DIE_HANDLER_CALLED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
@@ -21,7 +42,7 @@ fn test_die_handler(
 
 #[test]
 fn set_die_handler_is_invoked_by_die() {
-    let _guard = DIE_HANDLER_TEST_LOCK.lock().unwrap();
+    let _handler = default_die_handler();
     DIE_HANDLER_CALLED.store(false, std::sync::atomic::Ordering::SeqCst);
 
     or_die::set_die_handler(test_die_handler);
@@ -35,7 +56,7 @@ fn set_die_handler_is_invoked_by_die() {
 
 #[test]
 fn set_die_handler_closure_is_invoked_by_die() {
-    let _guard = DIE_HANDLER_TEST_LOCK.lock().unwrap();
+    let _handler = default_die_handler();
     DIE_HANDLER_CALLED.store(false, std::sync::atomic::Ordering::SeqCst);
 
     or_die::set_die_handler(
@@ -59,7 +80,7 @@ fn set_die_handler_closure_is_invoked_by_die() {
 
 #[test]
 fn reset_die_handler_restores_default_panic_behavior() {
-    let _guard = DIE_HANDLER_TEST_LOCK.lock().unwrap();
+    let _handler = default_die_handler();
     or_die::set_die_handler(test_die_handler);
     or_die::reset_die_handler();
     DIE_HANDLER_CALLED.store(false, std::sync::atomic::Ordering::SeqCst);
@@ -73,8 +94,10 @@ fn reset_die_handler_restores_default_panic_behavior() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "could not read file, path = ")]
 fn file_handling() {
+    let _handler = default_die_handler();
+
     fn read_file_to_string(file_path: impl AsRef<std::path::Path>) -> String {
         std::fs::read_to_string(file_path.as_ref()).or_die_with(|e| {
             format!(
@@ -88,8 +111,10 @@ fn file_handling() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "my error message")]
 fn die() {
+    let _handler = default_die_handler();
+
     die!("my error message");
 }
 
@@ -100,8 +125,10 @@ fn or_die_on_ok() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "internal error: error = '42'")]
 fn or_die_on_err() {
+    let _handler = default_die_handler();
+
     Err::<&str, u64>(42).or_die();
 }
 
@@ -112,8 +139,10 @@ fn or_die_on_some() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "internal error")]
 fn or_die_on_none() {
+    let _handler = default_die_handler();
+
     None::<&str>.or_die();
 }
 
@@ -125,8 +154,10 @@ fn or_die_with_on_ok() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "internal error: error = '\"my error message, error = '42'\"'")]
 fn or_die_with_on_err() {
+    let _handler = default_die_handler();
+
     Err::<&str, u64>(42).or_die_with(|e| format!("my error message, error = '{e}'"));
 }
 
@@ -137,8 +168,10 @@ fn or_die_with_on_some() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "internal error: error = '\"my error message\"'")]
 fn or_die_with_on_none() {
+    let _handler = default_die_handler();
+
     None::<&str>.or_die_with(|| "my error message".to_string());
 }
 
@@ -149,8 +182,10 @@ fn or_die_with_msg_on_ok() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "internal error: message = 'my error message', error = '42'")]
 fn or_die_with_msg_on_err() {
+    let _handler = default_die_handler();
+
     Err::<&str, u64>(42).or_die_with_msg("my error message");
 }
 
@@ -161,8 +196,10 @@ fn or_die_with_msg_on_some() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "internal error: message = 'my error message'")]
 fn or_die_with_msg_on_none() {
+    let _handler = default_die_handler();
+
     None::<&str>.or_die_with_msg("my error message");
 }
 
@@ -213,8 +250,7 @@ fn load_model() -> Result<&'static str, OuterError> {
 }
 
 fn die_message(f: impl FnOnce() + std::panic::UnwindSafe) -> String {
-    let _guard = DIE_HANDLER_TEST_LOCK.lock().unwrap();
-    or_die::reset_die_handler();
+    let _handler = default_die_handler();
 
     let payload = std::panic::catch_unwind(f).unwrap_err();
     payload.downcast_ref::<String>().unwrap().clone()

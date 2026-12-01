@@ -42,38 +42,32 @@ fn read_file_to_string(file_path: impl AsRef<std::path::Path>) -> String {
 
 
 ## DieHandler
-A handler can be set that is called instead of panicking whenever `die!` or one of the `or_die` methods dies. The handler can also be reset.
+By default, dying panics with the message; the panic hook reports the location and, if enabled with `RUST_BACKTRACE`, the backtrace.
 
-Enable the `no-std` feature to build the crate without linking `std`:
-
-```toml
-or-die = { version = "*", features = ["no-std"] }
-```
-
-In `std` mode, the die handler has three parameters:
-- `&'static core::panic::Location<'static>`
-- `std::backtrace::Backtrace`
-- `core::fmt::Arguments`
-
-In `no-std` mode, the die handler does not have the backtrace parameter.
+A handler can be set that is called instead of panicking whenever `die!` or one of the `or_die` methods dies. It receives a `&DieInfo`, which provides:
+- `location()`: the location of the `die!` or `or_die` call
+- `message()`: the message, as `core::fmt::Arguments`
+- `backtrace()`: the backtrace (only with the `std` feature)
 
 The following functions set and reset the handler:
 - `set_die_handler(..)`
 - `reset_die_handler()`
 
 
-### Examples (`std`)
+### Examples
 
 **Using a function**
 ```rust
-use or_die::die;
+use or_die::{DieInfo, die};
 
-fn die_handler(
-    location: &'static core::panic::Location<'static>,
-    backtrace: std::backtrace::Backtrace,
-    args: core::fmt::Arguments,
-) -> ! {
-    eprintln!("location: {}, backtrace: {}\n{}", location, backtrace, args);
+fn die_handler(info: &DieInfo) -> ! {
+    eprintln!(
+        "location: {}, backtrace: {}
+{}",
+        info.location(),
+        info.backtrace(),
+        info.message()
+    );
 
     std::process::exit(0);
 }
@@ -89,10 +83,25 @@ fn main() {
 use or_die::die;
 
 fn main() {
-    or_die::set_die_handler(|location, backtrace, args| {
-        eprintln!("location: {}, backtrace: {}\n{}", location, backtrace, args);
+    or_die::set_die_handler(|info| {
+        eprintln!("location: {}
+{}", info.location(), info.message());
         std::process::exit(0);
     });
     die!("my error message");
 }
 ```
+
+
+## `no_std`
+The crate uses `std` through the default `std` feature. Disable default features to build it without linking `std`:
+
+```toml
+or-die = { version = "2", default-features = false }
+```
+
+Without `std`, everything is available except `DieInfo::backtrace()`.
+
+
+## Upgrading from 1.x
+See the [changelog](https://github.com/bytifex/or-die/blob/main/CHANGELOG.md#200).

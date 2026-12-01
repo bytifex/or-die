@@ -27,17 +27,19 @@ fn default_die_handler() -> DefaultDieHandler {
 static DIE_HANDLER_CALLED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
-fn test_die_handler(
-    location: &'static core::panic::Location<'static>,
-    #[cfg(not(feature = "no-std"))] backtrace: std::backtrace::Backtrace,
-    args: core::fmt::Arguments,
-) -> ! {
+fn test_die_handler(info: &or_die::DieInfo) -> ! {
     DIE_HANDLER_CALLED.store(true, std::sync::atomic::Ordering::SeqCst);
 
-    #[cfg(feature = "no-std")]
-    panic!("location: {}, {}", location, args);
-    #[cfg(not(feature = "no-std"))]
-    panic!("location: {}, backtrace: {}\n{}", location, backtrace, args);
+    #[cfg(feature = "std")]
+    let _: &std::backtrace::Backtrace = info.backtrace();
+
+    panic!("location: {}, message: {}", info.location(), info.message());
+}
+
+/// Runs `f`, which must die, and returns the panic message.
+fn die_message(f: impl FnOnce() + std::panic::UnwindSafe) -> String {
+    let payload = std::panic::catch_unwind(f).unwrap_err();
+    payload.downcast_ref::<String>().unwrap().clone()
 }
 
 #[test]
@@ -46,6 +48,21 @@ fn set_die_handler_is_invoked_by_die() {
     DIE_HANDLER_CALLED.store(false, std::sync::atomic::Ordering::SeqCst);
 
     or_die::set_die_handler(test_die_handler);
+    let message = die_message(|| die!("my error message, value = {}", 42));
+
+    assert!(DIE_HANDLER_CALLED.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(
+        message.ends_with(", message: my error message, value = 42"),
+        "{message}"
+    );
+}
+
+#[test]
+fn set_die_handler_closure_is_invoked_by_die() {
+    let _handler = default_die_handler();
+    DIE_HANDLER_CALLED.store(false, std::sync::atomic::Ordering::SeqCst);
+
+    or_die::set_die_handler(|info| test_die_handler(info));
     let result = std::panic::catch_unwind(|| {
         die!("my error message");
     });
@@ -55,27 +72,20 @@ fn set_die_handler_is_invoked_by_die() {
 }
 
 #[test]
-fn set_die_handler_closure_is_invoked_by_die() {
+fn die_handler_is_told_the_location_of_the_or_die_call() {
     let _handler = default_die_handler();
-    DIE_HANDLER_CALLED.store(false, std::sync::atomic::Ordering::SeqCst);
+    or_die::set_die_handler(test_die_handler);
 
-    or_die::set_die_handler(
-        |location, #[cfg(not(feature = "no-std"))] backtrace, args| {
-            test_die_handler(
-                location,
-                #[cfg(not(feature = "no-std"))]
-                backtrace,
-                args,
-            )
-        },
-    );
-
-    let result = std::panic::catch_unwind(|| {
-        die!("my error message");
+    // The line of the `or_die_with_msg` call below.
+    let line = line!() + 2;
+    let message = die_message(|| {
+        None::<u8>.or_die_with_msg("my error message");
     });
 
-    assert!(result.is_err());
-    assert!(DIE_HANDLER_CALLED.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(
+        message.starts_with(&format!("location: {}:{line}:", file!())),
+        "{message}"
+    );
 }
 
 #[test]
@@ -91,6 +101,16 @@ fn reset_die_handler_restores_default_panic_behavior() {
 
     assert!(result.is_err());
     assert!(!DIE_HANDLER_CALLED.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+#[test]
+fn die_without_handler_panics_with_just_the_message() {
+    let _handler = default_die_handler();
+
+    assert_eq!(
+        die_message(|| die!("my error message, value = {}", 42)),
+        "my error message, value = 42"
+    );
 }
 
 #[test]
@@ -249,15 +269,10 @@ fn load_model() -> Result<&'static str, OuterError> {
     Err(OuterError(InnerError))
 }
 
-fn die_message(f: impl FnOnce() + std::panic::UnwindSafe) -> String {
-    let _handler = default_die_handler();
-
-    let payload = std::panic::catch_unwind(f).unwrap_err();
-    payload.downcast_ref::<String>().unwrap().clone()
-}
-
 #[test]
 fn or_die_with_error_report_dies_with_the_error_chain() {
+    let _handler = default_die_handler();
+
     let message = die_message(|| {
         load_model().or_die_with(ErrorReport);
     });
@@ -270,6 +285,8 @@ fn or_die_with_error_report_dies_with_the_error_chain() {
 
 #[test]
 fn or_die_with_msg_on_error_report_dies_with_the_message_and_the_error_chain() {
+    let _handler = default_die_handler();
+
     let message = die_message(|| {
         load_model()
             .map_err(ErrorReport)

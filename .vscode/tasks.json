@@ -5,7 +5,7 @@
 			"type": "cargo",
 			"command": "test",
 			"args": [
-				// "--features", "no-std",
+				// "--no-default-features",
 				"--",
 				"--nocapture",
 			],

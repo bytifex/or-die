@@ -12,34 +12,34 @@ env:
 
 jobs:
   test:
-    name: test (${{ matrix.toolchain }}, ${{ matrix.features }})
+    name: test (${{ matrix.toolchain }}, ${{ matrix.flags }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         toolchain: [stable, "1.85"]
-        features: ["", "no-std"]
+        flags: ["", "--no-default-features"]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ matrix.toolchain }}
-      - run: cargo test --features "${{ matrix.features }}"
+      - run: cargo test ${{ matrix.flags }}
 
   lint:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        features: ["", "no-std"]
+        flags: ["", "--no-default-features"]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
       - run: cargo fmt --check
-      - run: cargo clippy --all-targets --features "${{ matrix.features }}"
-      - run: cargo doc --no-deps --features "${{ matrix.features }}"
+      - run: cargo clippy --all-targets ${{ matrix.flags }}
+      - run: cargo doc --no-deps ${{ matrix.flags }}
 
   no-std:
     name: build for a bare-metal target
@@ -49,4 +49,4 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: thumbv7em-none-eabihf
-      - run: cargo build --features no-std --target thumbv7em-none-eabihf
+      - run: cargo build --no-default-features --target thumbv7em-none-eabihf

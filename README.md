@@ -18,6 +18,14 @@ All methods are in the form of `or_die..(..)`. The following methods can be used
   - `Result::or_die_with_msg(msg: &str)`
 
 
+## Error chains
+Errors usually describe only their own context and link the error they wrap as their `source`, so their `Debug` output shows the chain only as nested fields. Wrap an error in `ErrorReport` to die with the whole chain as text instead, e.g. `could not load model: could not read file: file not found`:
+- `result.or_die_with(ErrorReport)`
+- `result.map_err(ErrorReport).or_die_with_msg("my error message")`
+
+`ErrorReport` formats the same with `{}` and `{:?}`, and it also takes a reference, e.g. for logging: `log::warn!("{}", ErrorReport(&error))`.
+
+
 ### Example
 ```rust
 use or_die::OrDieWith;

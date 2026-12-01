@@ -87,6 +87,46 @@ pub trait OrDieWithMsg<T> {
     fn or_die_with_msg(self, msg: &str) -> T;
 }
 
+/// Formats an error followed by its sources: `error: source: source of the source`.
+///
+/// Errors that link the error they wrap as their [`source`](core::error::Error::source) usually
+/// describe only their own context in their message, so formatting them with `{}` shows only the
+/// outermost message.
+///
+/// `Debug` prints the same as `Display`, so the chain shows up wherever an `or_die` method prints
+/// the error with `{:?}`:
+///
+/// ```should_panic
+/// use or_die::{ErrorReport, OrDieWithMsg, OrDieWithOnResult};
+///
+/// # fn run() -> Result<(), std::io::Error> { Err(std::io::Error::other("disk on fire")) }
+/// run().or_die_with(ErrorReport);
+/// run().map_err(ErrorReport).or_die_with_msg("could not run");
+/// ```
+///
+/// It also borrows, e.g. for logging: `ErrorReport(&error)`.
+pub struct ErrorReport<ErrorType>(pub ErrorType);
+
+impl<ErrorType: core::error::Error> core::fmt::Display for ErrorReport<ErrorType> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "{}", self.0)?;
+
+        let mut source = self.0.source();
+        while let Some(error) = source {
+            write!(f, ": {error}")?;
+            source = error.source();
+        }
+
+        Ok(())
+    }
+}
+
+impl<ErrorType: core::error::Error> core::fmt::Debug for ErrorReport<ErrorType> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        core::fmt::Display::fmt(self, f)
+    }
+}
+
 impl<T, ErrorType: core::fmt::Debug> OrDie<T> for Result<T, ErrorType> {
     #[track_caller]
     #[inline(always)]

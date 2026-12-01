@@ -1,4 +1,4 @@
-use or_die::{OrDie, OrDieWithMsg, OrDieWithOnOption, OrDieWithOnResult, die};
+use or_die::{ErrorReport, OrDie, OrDieWithMsg, OrDieWithOnOption, OrDieWithOnResult, die};
 
 // Guards the tests below since the die handler is process-global state shared across
 // test threads.
@@ -164,4 +164,86 @@ fn or_die_with_msg_on_some() {
 #[should_panic]
 fn or_die_with_msg_on_none() {
     None::<&str>.or_die_with_msg("my error message");
+}
+
+#[derive(Debug)]
+struct OuterError(InnerError);
+
+impl core::fmt::Display for OuterError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "could not load model")
+    }
+}
+
+impl core::error::Error for OuterError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        Some(&self.0)
+    }
+}
+
+#[derive(Debug)]
+struct InnerError;
+
+impl core::fmt::Display for InnerError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "could not read file")
+    }
+}
+
+impl core::error::Error for InnerError {}
+
+#[test]
+fn error_report_displays_every_error_of_the_chain_once() {
+    assert_eq!(
+        ErrorReport(&OuterError(InnerError)).to_string(),
+        "could not load model: could not read file"
+    );
+}
+
+#[test]
+fn error_report_debug_displays_the_chain_too() {
+    assert_eq!(
+        format!("{:?}", ErrorReport(&OuterError(InnerError))),
+        "could not load model: could not read file"
+    );
+}
+
+fn load_model() -> Result<&'static str, OuterError> {
+    Err(OuterError(InnerError))
+}
+
+fn die_message(f: impl FnOnce() + std::panic::UnwindSafe) -> String {
+    let _guard = DIE_HANDLER_TEST_LOCK.lock().unwrap();
+    or_die::reset_die_handler();
+
+    let payload = std::panic::catch_unwind(f).unwrap_err();
+    payload.downcast_ref::<String>().unwrap().clone()
+}
+
+#[test]
+fn or_die_with_error_report_dies_with_the_error_chain() {
+    let message = die_message(|| {
+        load_model().or_die_with(ErrorReport);
+    });
+
+    assert!(
+        message.contains("error = 'could not load model: could not read file'"),
+        "{message}"
+    );
+}
+
+#[test]
+fn or_die_with_msg_on_error_report_dies_with_the_message_and_the_error_chain() {
+    let message = die_message(|| {
+        load_model()
+            .map_err(ErrorReport)
+            .or_die_with_msg("my error message");
+    });
+
+    assert!(
+        message.contains(
+            "message = 'my error message', error = 'could not load model: could not read file'"
+        ),
+        "{message}"
+    );
 }
